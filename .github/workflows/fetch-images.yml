@@ -1,0 +1,40 @@
+name: Fetch post images
+
+# Triggered when a manifest is pushed to queue/.
+# Each manifest line: <target-path>|<source-url>
+# The runner downloads each file into the repo and removes the manifest.
+
+on:
+  push:
+    branches: [main]
+    paths: ["queue/*.txt"]
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download images
+        run: |
+          set -euo pipefail
+          for m in queue/*.txt; do
+            [ -f "$m" ] || continue
+            while IFS='|' read -r target url; do
+              [ -z "$target" ] && continue
+              case "$target" in posts/*) ;; *) echo "bad target $target"; exit 1;; esac
+              mkdir -p "$(dirname "$target")"
+              curl -fsSL --retry 3 -o "$target" "$url"
+              file "$target"
+            done < "$m"
+            git rm -q "$m"
+          done
+      - name: Commit
+        run: |
+          git config user.name "rf-social-bot"
+          git config user.email "rf-social-bot@users.noreply.github.com"
+          git add posts
+          git commit -m "Add post images" || echo "nothing to commit"
+          git push
